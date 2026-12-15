@@ -41,7 +41,7 @@
 | 构建工具 | Vite 7、tsup、tsx | Vite ^7.3.1、tsup ^8.5.1、tsx ^4.21.0 |
 | 包管理器 | pnpm（workspace 模式） | >= 9（仓库使用 pnpm 10） |
 | 桌面端 | Electron 39 + vite-plugin-electron | electron ^39.5.2、vite-plugin-electron ^0.29.0 |
-| 移动端 | Capacitor 8（Android） | @capacitor/core ^8.1.0 |
+| 移动端 | Capacitor 8（Android / iOS） | @capacitor/core ^8.1.0 |
 | 后端/文件服务 | Fastify 5（`@noname/fs`） | fastify + @fastify/static + @fastify/cors |
 | 联机服务器 | 原生 WebSocket（`ws` 库，`@noname/server`） | ws ^8.19.0 |
 | 代码规范 | ESLint 9 + Prettier 3 | eslint ^9.39.2、prettier ^3.8.1 |
@@ -66,7 +66,7 @@ packages:
 ├── apps/
 │   ├── core/          # 游戏本体（核心代码、资源、模式、武将、卡牌）
 │   ├── electron/      # Electron 桌面客户端打包
-│   └── mobile/        # Capacitor Android 客户端
+│   └── mobile/        # Capacitor Android / iOS 客户端
 ├── packages/
 │   ├── extension/     # 扩展包目录（目前为空，仅作为 workspace 挂载点）
 │   ├── fs/            # 文件系统服务（Fastify，提供本地文件读写 HTTP API）
@@ -79,7 +79,7 @@ packages:
 
 ### `apps/core` —— 游戏核心
 
-**包名：** `noname`（产品名：无名杀，版本 `1.11.3`）
+**包名：** `noname`（产品名：无名杀，版本 `1.11.7`）
 
 这是最重要的目录，包含完整的游戏运行时：
 
@@ -212,19 +212,18 @@ mode/guozhan/
 
 - **包名：** `@noname/electron`
 - 依赖 `vite-plugin-electron`，打包主进程（`app/main.ts`）和预加载脚本（`app/preload.ts`）
-- 主进程内嵌 `@noname/fs` 文件服务（端口 8089）
-- 开发时加载 `http://localhost:8080`，生产环境加载 `http://localhost:8089/index.html`
+- 开发时加载 `http://localhost:8080`；生产环境通过 `app/local-protocol.ts` 拦截 `http://localhost:8089` 并提供本地静态文件，支持 HTTP Range，不启动真实 HTTP 服务
 - 启用 `nodeIntegration: true`、`contextIsolation: false`，使用 `@electron/remote` 构建原生菜单
 - 打包配置 `asar: false`，构建脚本 `build.ts` 调用 `electron-builder`
 - 打包输出到根目录 `output/`，支持 Windows（nsis）、macOS（dmg/zip）、Linux（AppImage）
 
-### `apps/mobile` —— Android 客户端
+### `apps/mobile` —— Android 与 iOS 客户端
 
 - **包名：** `@noname/mobile`
-- 基于 Capacitor 8，`capacitor.config.ts` 中 `webDir: "../../dist"`
-- 自定义 `SafFs` 插件桥接 Android Storage Access Framework（SAF）文件操作（原生实现为 Kotlin `SafFsPlugin.kt`）
-- **Fork：手机开服**（`LocalServerPlugin.kt` + `noname/game/localServer.js`）：开服即在本机跑一个 WebSocket 服务器（Java-WebSocket，默认 8082），复用 `packages/server/src/server/core.ts` 的传输无关核心逻辑；大厅「本机开服」按钮入口与 `pendingReconnect` 自动重连在 `library/index.js`。详见 `docs/fork-features.md` 的「安卓端开服联机」。
-- `afterSync.ts` 解决 Capacitor sync 后 Android `aapt` 忽略隐藏目录的问题（将 `.pnpm` 重命名为 `_pnpm`）；同时会生成移动端 `preload.js` 并拷入**共享 dist**——`entry.ts` 只在 Capacitor 原生环境加载它（桌面误加载会缺 `game.checkFile`），改动 preload/entry 时勿破坏该约定
+- 基于 Capacitor 8，`capacitor.config.ts` 中 `webDir: "../../dist"`；原生工程位于 `native/android/` 和 `native/ios/`
+- 自定义 `SafFs` 插件桥接 Android Storage Access Framework（SAF）文件操作；平台文件系统适配位于 `src/platform/`
+- **Fork：手机开服**（`native/android/.../LocalServerPlugin.kt` + `noname/game/localServer.js`）：开服即在本机跑一个 WebSocket 服务器（Java-WebSocket，默认 8082），复用 `packages/server/src/server/core.ts` 的传输无关核心逻辑；JS 插件代理在 `src/platform/android.ts` 注册，大厅「本机开服」入口位于 `mode/connect.js`。详见 `docs/fork-features.md` 的「安卓端开服联机」。
+- `scripts/sync.ts` 解决 Capacitor sync 后 Android `aapt` 忽略隐藏目录的问题（将 `.pnpm` 重命名为 `_pnpm`）；同时会生成移动端 `preload.js` 并拷入**共享 dist**——`entry.ts` 只在 Capacitor 原生环境加载它（桌面误加载会缺 `game.checkFile`），改动 preload/entry 时勿破坏该约定
 - 无独立前端构建流程，直接复用根目录 `dist/` 输出
 - **构建 APK**：`pnpm -F @noname/mobile build:android --variant=release`（要求 JDK 21 + Android SDK；国内网络需 gradle 镜像见 `docs/fork-features.md`）
 
@@ -422,9 +421,10 @@ pnpm generateTestPack
 
 ```bash
 pnpm lint
+pnpm -F noname build:types
 ```
 
-如果没有任何输出，说明检查通过，可以提交。
+核心包 `lint` 默认只覆盖 `noname/**`；修改 `character/`、`card/`、`mode/` 时还应对相应路径执行 `pnpm eslint <路径>` 和 `pnpm prettier -c <路径>`。不要对文档运行格式检查。
 
 ---
 
@@ -473,7 +473,7 @@ content: function () {
     player.chooseToDiscard(2, true);
 }
 
-// 新式（推荐）
+// 新式（新增或重写技能时必须使用）
 async content(event, trigger, player) {
     await player.draw(2);
     await player.chooseToDiscard(2, true);
@@ -485,6 +485,10 @@ async content(event, trigger, player) {
 - `event.goto(n)` / `event.redo()` → `if/while/for/break/continue`
 - 跨 step 的 `result` → `const result = await xxx.forResult()`
 - 跨 step 的 `event.xxx` → 优先用局部变量
+
+新增或重写技能的 `content` 必须使用 Async Content，不得新增 Step Content，也不得用 `event.goto()` / `event.redo()` 改写控制流。
+
+**Player 事件对象参数：** 调用支持对象参数的 `gain`、`discard`、`damage`、`chooseToUse`、`chooseCardTarget` 等方法时，优先使用具名对象参数，不混用旧式不定长位置参数；`draw(2)`、`damage(2)` 等官方单数字简写可保留。完整规则见 `docs/player-event-object-parameters.md` 与 `apps/core/noname/library/element/Player/type.d.ts`。
 
 **Step 转 Async 的陷阱（不应 `await` 的调度型调用）：**
 
@@ -577,7 +581,7 @@ while (true) {
 
 接入方式：
 
-1. **通用 `chooseControl` 选将**（`library/element/content.ts` 内 `chooseControl` 步骤）：单机且 dialog 为武将选择时，若 `game.isFreeChooseEnabled()` 则自动 `setupFreeChoose`，步骤结束 `teardownFreeChoose`。
+1. **通用 `chooseButton` 选将**（`library/element/content.ts` 内 `chooseButton` 步骤）：单机且 dialog 为武将选择时，若 `game.isFreeChooseEnabled()` 则自动 `setupFreeChoose`，步骤结束 `teardownFreeChoose`。
 2. **模式 OL 流程**（`chooseButtonOL` 等）：主机在分发候选前调用 `game.setOLChoicePool(playerid, sublist)`；回调内用 `game.initPlayerFromOLResult(player, result)` 替代直接 `player.init(...)`。已接入：身份局、国战、对抗、斗地主、单挑等。
 3. **模式内自建自由选将 UI**：设置 `event.onfree` / `next.set("onfree", true)`，并调用 `game.setupFreeChoose`；流程结束时调用 `game.teardownFreeChoose()`（参考 `single.js` 无限火力）。
 
@@ -707,7 +711,7 @@ pm2 start ecosystem.config.cjs
 8. **现代包 vs 旧包**：修改 `character/` 或 `mode/` 下的代码时，注意区分已现代化的目录结构包（有 `index.ts`，在 `moderned_characters` / `moderned_modes` 列表中）和传统的单文件包，它们的构建处理方式不同。
 9. **文件编码与缩进陷阱**：大量历史 `.js` 使用 **Tab 缩进** 和 **CRLF 换行**（`\r\n`），如 `library/index.js`；新迁移的 `content.ts` 等文件可能为 LF。替换前确认目标文件的实际换行与缩进，避免匹配失败。
 10. **联机自由选将**：联机选将结果须经 `game.initPlayerFromOLResult` 与 `game.setOLChoicePool` 配合校验；UI 与全将池逻辑见 `noname/game/connectFreeChoose.js`，勿在模式里复制一套 `ui.cheat2`。
-11. **内置事件内容在 `content.ts`**：手气卡仅在独立事件（`replaceHandcards` / `replaceHandcardsOL` / `swapStartHand`），`gameDraw` 不再内联；`gameStart` 清理、`chooseControl` 自由选将钩子等 Fork 改动亦在此文件。合并后搜索 `getChangeCardRemaining`、`getOLChangeCard`、`replaceHandcardsAuto`、`setupFreeChoose`、`roomConfigButton` 确认未丢失。
+11. **内置事件内容在 `content.ts`**：手气卡仅在独立事件（`replaceHandcards` / `replaceHandcardsOL` / `swapStartHand`），`gameDraw` 不再内联；`gameStart` 清理、`chooseButton` 自由选将钩子等 Fork 改动亦在此文件。合并后搜索 `getChangeCardRemaining`、`getOLChangeCard`、`replaceHandcardsAuto`、`setupFreeChoose`、`roomConfigButton` 确认未丢失。
 12. **与上游合并**：存在 `upstream` 远程时定期 `git fetch upstream && git merge upstream/main`；若 GitHub 网页提示冲突而本地 merge 成功，以本地三方合并结果为准，合并后务必 `pnpm build` 并手测联机相关功能。
 13. **调试日志**：**禁止** ingest HTTP；用 `.cursor/debug.log` 或 `console.debug('[agent-debug]', …)`。改 `mode/*.js` 后执行 **`pnpm build`** 即可同步到 `dist`（勿手抄 `cp`）。详见 `docs/agent-debugging.md`。
 14. **身份局新手教程**：`mode/identity.js` 首次 `new_tutorial` 流程中，用户点「跳过向导」应回到 **启动 splash 模式选择**（清除 `directstart` 与 `show_splash_off` 后 `location.reload()`）；勿用 `game.reload()`（会写入 `show_splash_off`）或仅 `configMenu()`（易出现空界面）。完成教程仍走原开局流程。
@@ -732,7 +736,7 @@ pm2 start ecosystem.config.cjs
 
 | 任务 | 主要路径 |
 |------|----------|
-| 联机选将 / 校验 | `noname/game/connectFreeChoose.js`、`library/element/content.ts`（`chooseControl`）、各 `mode/*` 的 OL 选将 |
+| 联机选将 / 校验 | `noname/game/connectFreeChoose.js`、`library/element/content.ts`（`chooseButton`）、各 `mode/*` 的 OL 选将 |
 | 房间配置 / 云端 | `noname/game/roomConfig.js`、`packages/server`、`library/index.js`（`roomConfigButton`） |
 | 手气卡 / 开局 | `game.replaceHandcardsAuto`、`game.getChangeCardRemaining()`（`game/index.js`）；`content.ts`（`replaceHandcards*`、`swapStartHand`、`gameStart`）；菜单 `change_card_num` / `connect_change_card_num` |
 | 身份局流程 | `mode/identity.js` |

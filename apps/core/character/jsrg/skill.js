@@ -1581,12 +1581,12 @@ const skills = {
 				onremove: true,
 				mod: {
 					cardSavable: (card, player) => {
-						if (player.getStorage("jsrgzonghai_blocker").includes(get.event().getParent()._jsrgzonghai_id)) {
+						if (player.getStorage("jsrgzonghai_blocker").includes(get.event().getParent("dying", false, true)._jsrgzonghai_id)) {
 							return false;
 						}
 					},
 					cardEnabled: (card, player) => {
-						if (player.getStorage("jsrgzonghai_blocker").includes(get.event().getParent()._jsrgzonghai_id)) {
+						if (player.getStorage("jsrgzonghai_blocker").includes(get.event().getParent("dying", false, true)._jsrgzonghai_id)) {
 							return false;
 						}
 					},
@@ -6483,7 +6483,7 @@ const skills = {
 				},
 				silent: true,
 				forceDie: true,
-				content: () => {
+				async content(event, trigger, player) {
 					game.removeGlobalSkill("jsrgjiemeng_effect");
 				},
 			},
@@ -6960,8 +6960,11 @@ const skills = {
 				const names = list.map(i => "【" + get.translation(i) + "】").join("或");
 				const next = target.chooseToRespond({
 					prompt: "是否替" + get.translation(player) + "打出一张" + names + "？",
-					filterCard: function (card, player) {
-						if (!get.event().namex.includes(get.name(card))) {
+					filterCard: function (card, player, event) {
+						if (get.itemtype(event) !== "event") {
+							event = get.event();
+						}
+						if (!event.namex?.includes(get.name(card))) {
 							return false;
 						}
 						return lib.filter.cardRespondable(card, player);
@@ -9468,20 +9471,6 @@ const skills = {
 			if (trigger.target.countDiscardableCards(player, "he")) {
 				await player.discardPlayerCard("平讨：弃置" + get.translation(trigger.target) + get.cnNumber(num) + "张牌", num, "he", trigger.target, true);
 			}
-
-			/*
-			else event.finish();
-			'step 2'
-			if(player.isMinHandcard()||player.isMinHp()){
-				let id=trigger.target.playerid;
-				let map=trigger.getParent().customArgs;
-				if(!map[id]) map[id]={};
-				if(typeof map[id].extraDamage!='number'){
-					map[id].extraDamage=0;
-				}
-				map[id].extraDamage++;
-			}
-			*/
 		},
 		ai: {
 			unequip_ai: true,
@@ -10545,7 +10534,7 @@ const skills = {
 			let result = await player.chooseToCompare(target).forResult();
 			if (result.bool) {
 				target.skip("phaseDraw");
-				target.addTempSkill("yizheng2", { player: "phaseDrawSkipped" });
+				target.addTempSkill("jsrgyizheng_mark", { player: "phaseDrawSkipped" });
 				return;
 			}
 
@@ -10590,6 +10579,13 @@ const skills = {
 					}
 					return 0;
 				},
+			},
+		},
+		subSkill: {
+			mark: {
+				charlotte: true,
+				mark: true,
+				intro: { content: "跳过下一个摸牌阶段" },
 			},
 		},
 	},

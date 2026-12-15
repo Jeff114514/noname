@@ -11,8 +11,8 @@ import "vue/dist/vue.esm-browser.js";
 		lib.device = device;
 
 		// 预加载脚本：移动端（Capacitor）宿主在 dist 根提供 /preload.js 覆盖默认 preload。
-		// 注意：`cap sync`（@noname/mobile afterSync.ts）会把该产物拷入共享 dist，
-		// 因此桌面/网页端也会看到这个文件——但它只服务于 Android（SAF 等），直接
+		// 注意：`cap sync`（@noname/mobile scripts/sync.ts）会把该产物拷入共享 dist，
+		// 因此桌面/网页端也会看到这个文件——但它只服务于 Android/iOS，直接
 		// import 会绕过 browser.js（桌面端 game.checkFile 等实现所在），导致启动失败。
 		// 故仅在 Capacitor 原生环境才尝试加载 /preload.js。
 		const fallbackPreload = () => {

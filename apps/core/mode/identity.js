@@ -2537,7 +2537,6 @@ export default {
 
 			/** @type { ContentFuncsByAll } */
 			const contents = [
-				// "step 0"
 				async (event, trigger, player) => {
 					ui.arena.classList.add("choose-character");
 					let identityList;
@@ -2742,7 +2741,6 @@ export default {
 					chooseButtonEvent.set("onfree", true);
 					chooseButtonEvent.set("ai", () => Math.random());
 				},
-				// "step 1"
 				async (event, trigger, player, result) => {
 					if (!game.zhu.name) {
 						game.initPlayerFromOLResult(game.zhu, result);

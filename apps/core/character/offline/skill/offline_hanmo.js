@@ -1858,7 +1858,7 @@ const skills = {
 				check(card) {
 					return 7 - get.value(card);
 				},
-				precontent(event, trigger, player) {
+				async precontent(event, trigger, player) {
 					player.trySkillAnimate("hm_didao", "hm_didao", player.checkShow("hm_didao"));
 					player.awakenSkill("hm_didao");
 				},
@@ -2046,7 +2046,7 @@ const skills = {
 		},
 		forced: true,
 		filter(event, player) {
-			const history = game.getGlobalHistory("useCard");
+			const history = game.getGlobalHistory("useCard").filter(evt => evt.targets?.length);
 			const index = history.indexOf(event.getParent()) - 1;
 			if (index < 0) {
 				return false;

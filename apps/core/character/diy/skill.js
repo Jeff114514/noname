@@ -3998,7 +3998,7 @@ const skills = {
 		},
 		silent: true,
 		forceDie: true,
-		content: () => {
+		async content(event, trigger, player) {
 			game.removeGlobalSkill("nslongyue_ai");
 		},
 	},
@@ -4171,7 +4171,7 @@ const skills = {
 				event.next.remove(next);
 				event.getParent("phase").after.push(next);
 				next.player = player;
-				next.setContent(function () {
+				next.setContent(async (event, trigger, player) => {
 					player.restoreSkill("nsxingchu");
 				});
 			}
@@ -6805,7 +6805,7 @@ const skills = {
 
 						event.list = cards2;
 
-						result = await player.chooseCardButton(event.list, true, "按顺序将牌置于牌堆顶（先选择的在上）", event.list.length).forResult();
+						const result = await player.chooseCardButton(event.list, true, "按顺序将牌置于牌堆顶（先选择的在上）", event.list.length).forResult();
 
 						const list = result.links.slice(0);
 						while (list.length) {
@@ -8354,6 +8354,7 @@ const skills = {
 		},
 	},
 	nsshoudao: {
+		derivation: ["releiji", "guidao"],
 		group: ["nsshoudao_gain", "nsshoudao_die"],
 		subSkill: {
 			gain: {
@@ -8776,6 +8777,7 @@ const skills = {
 		},
 	},
 	liangji: {
+		derivation: ["wushuang", "lijian"],
 		audio: ["liangji", 2],
 		enable: "phaseUse",
 		usable: 1,
@@ -8830,11 +8832,15 @@ const skills = {
 						await player.gain(cards, "gain2");
 					}
 					player.storage.liangji_1 = 0;
-					if (player.sex == "male") {
-						player.addTempSkill("wushuang");
+					const skills = [];
+					if (player.hasSex("male")) {
+						skills.add("wushuang");
 					}
-					if (player.sex == "female") {
-						player.addTempSkill("lijian");
+					if (player.hasSex("female")) {
+						skills.add("lijian");
+					}
+					if (skills.length) {
+						await player.addTempSkills(skills);
 					}
 					player.removeSkill("liangji_1");
 				},

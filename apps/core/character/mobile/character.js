@@ -1,4 +1,11 @@
 const characters = {
+	mb_mayunlu: {
+		sex: "female",
+		group: "shu",
+		hp: 4,
+		skills: ["mashu", "mbfengpo"],
+		dieAudios: ["mayunlu"],
+	},
 	mb_shen_caocao: {
 		sex: "male",
 		group: "shen",
@@ -1376,6 +1383,12 @@ const characters = {
 		skills: ["baonu", "mbwumou", "mbwuqian", "ol_shenfen"],
 		groupInGuozhan: "qun",
 		dieAudios: ["shen_lvbu"],
+	},
+	mb_suyue: {
+		sex: "male",
+		group: "wei",
+		hp: 4,
+		skills: ["zhudian"],
 	},
 };
 

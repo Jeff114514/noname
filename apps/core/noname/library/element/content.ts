@@ -905,6 +905,7 @@ export const Content: Record<string, ContentFuncByAll | ContentFuncsByAll> = {
 		if (cards.length > 0) {
 			await player.loseToDiscardpile({ cards });
 		}
+		player.$handleEquipChange();
 	},
 	async enableEquip(event, trigger, player) {
 		const { slots } = event;
@@ -9117,7 +9118,7 @@ export const Content: Record<string, ContentFuncByAll | ContentFuncsByAll> = {
 
 		const cards = player.getCards("h");
 		const next = player.showCards(cards);
-		next.setContent(() => {});
+		next.setContent(async (event, trigger, player) => {});
 
 		let str = `${get.translation(player.name)}的手牌`;
 		if (typeof event.prompt == "string") {

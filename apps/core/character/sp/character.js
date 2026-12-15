@@ -1,4 +1,23 @@
 const characters = {
+	tangtang: {
+		sex: "female",
+		group: "qun",
+		hp: 3,
+		skills: ["zexing", "ttzhiyi"],
+	},
+	ol_sunhanhua: {
+		sex: "female",
+		group: "wu",
+		hp: 3,
+		skills: ["olhuaguang", "olxuanbai"],
+		names: "孙|寒华",
+	},
+	ol_xushao: {
+		sex: "male",
+		group: "qun",
+		hp: 4,
+		skills: ["olshilun", "olzhuoming"],
+	},
 	wangai: {
 		sex: "female",
 		group: "wei",
@@ -948,7 +967,7 @@ const characters = {
 	sp_zhaoyun: {
 		sex: "male",
 		group: "qun",
-		hp: 3,
+		hp: 4,
 		skills: ["ollongdan", "chongzhen"],
 	},
 	liuxie: {

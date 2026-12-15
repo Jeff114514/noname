@@ -83,7 +83,7 @@ const skills = {
 							.filter(evt => evt.getParent() == event.getParent())
 							.step(async (event, trigger, player) => {
 								const pos = player == target ? "e" : "he";
-								if (target?.isIn() && [player, target].some(current => current.hp == current.countCards("h")) && target.hasCards(pos)) {
+								if (target?.isIn() && [player, target].some(current => current.getHp() == current.countCards("h")) && target.hasCards(pos)) {
 									await player.gainPlayerCard({ forced: true, target, position: "he" });
 								}
 							});
@@ -115,7 +115,7 @@ const skills = {
 			event.result = await player
 				.chooseTarget({
 					prompt: get.prompt(event.skill),
-					prompt2: `令至多${num}名角色各弃置一张牌`,
+					prompt2: `令至多${get.cnNumber(num)}名角色各弃置一张牌`,
 					filterTarget(card, player, target) {
 						return target.hasCards("he");
 					},
@@ -412,7 +412,7 @@ const skills = {
 		},
 	},
 	//族荀灌
-	clanzhuiji: {
+	clandunji: {
 		audio: 2,
 		trigger: { player: "useCardAfter" },
 		filter(event, player) {
@@ -457,12 +457,12 @@ const skills = {
 		audio: 2,
 		trigger: { global: "phaseJieshuBegin" },
 		filter(event, player) {
-			const target = player.storage.clanzhuiji;
+			const target = player.storage.clandunji;
 			return get.itemtype(target) === "player" && (game.hasGlobalHistory("changeHp", evt => evt.player === target && evt.changedHp < 0) || target.hasHistory("lose", evt => evt.hs?.length > 0));
 		},
 		forced: true,
 		async content(event, trigger, player) {
-			const target = player.storage.clanzhuiji;
+			const target = player.storage.clandunji;
 			if (game.hasGlobalHistory("changeHp", evt => evt.player === target && evt.changedHp < 0)) {
 				const cards = player.getCards("h", card => get.color(card, player) === "black");
 				if (cards.length > 0 && cards.every(card => game.checkMod(card, player, "unchanged", "cardEnabled2", player))) {
@@ -1680,7 +1680,7 @@ const skills = {
 	clanshize: {
 		audio: 2,
 		clanSkill: true,
-		audioname: ["clan_chenqun"],
+		audioname: ["clan_chenqun", "clan_chentai"],
 		trigger: {
 			global: ["useCard", "respond"],
 		},
@@ -3571,7 +3571,7 @@ const skills = {
 							.set("given_map", given_map)
 							.set("toGive", cards[0])
 							.forResult();
-						result.links = cards.slice(0);
+						result.links = cards.slice(0) ?? [];
 					} else {
 						break;
 					}
@@ -8220,7 +8220,7 @@ const skills = {
 	},
 	clandaojie: {
 		audio: 2,
-		audioname: ["clan_xunshu", "clan_xunchen", "clan_xuncai", "clan_xuncan", "clan_xunyou", "clan_xunyu", "clan_xunshuang", "clan_xunshi"],
+		audioname: ["clan_xunshu", "clan_xunchen", "clan_xuncai", "clan_xuncan", "clan_xunyou", "clan_xunyu", "clan_xunshuang", "clan_xunshi", "clan_xunguan"],
 		trigger: { player: "useCardAfter" },
 		filter(event, player) {
 			return (

@@ -76,11 +76,16 @@ const skills = {
 						return target !== current && current.canCompare(target);
 					},
 					ai(target) {
-						const current = get.event().current;
-						return get.attitude(get.player(), current) * get.effect(target, { name: "juedou" }, current, get.player());
+						const { current, att } = get.event();
+						let eff = get.effect(target, { name: "juedou" }, current, get.player());
+						if (att > 0) {
+							eff -= 2;
+						}
+						return eff;
 					},
-					current,
 				})
+				.set("current", current)
+				.set("att", get.attitude(player, current))
 				.forResult();
 			if (!choose.bool || !choose.targets?.length) {
 				return;
@@ -201,6 +206,7 @@ const skills = {
 				return suits.map(suit => `${storage?.includes(suit) ? "已记录" : "未记录"}：${names[suit]}`).join("<br>");
 			},
 		},
+		derivation: "ylyg_quzhong",
 		ai: { expose: 0.3 },
 	},
 	ylyg_quzhong: {
@@ -397,9 +403,7 @@ const skills = {
 	//雁翎祝融
 	ylyg_lieren: {
 		audio: "lieren",
-		trigger: {
-			player: "useCardToPlayered",
-		},
+		trigger: { player: "useCardToPlayered" },
 		filter(event, player) {
 			if (get.name(event.card) !== "sha" || event.targets?.length !== 1) {
 				return false;
@@ -465,10 +469,8 @@ const skills = {
 		},
 	},
 	ylyg_juxiang: {
-		audio: "juxiang",
-		trigger: {
-			global: "useCard",
-		},
+		audio: "juxiang1",
+		trigger: { global: "useCard" },
 		filter(event, player) {
 			return event.card.name === "nanman";
 		},
@@ -865,12 +867,7 @@ const skills = {
 							return att * (cardsVal - eff) * (targetsList.indexOf(target) / targetsList.length);
 						})
 						.set("cardsVal", get.value(cards))
-						.set(
-							"targetsList",
-							(() => game
-								.filterPlayer(current => current !== player)
-								.sort((a, b) => get.attitude(player, b) - get.attitude(player, a)))()
-						)
+						.set("targetsList", (() => game.filterPlayer(current => current !== player).sort((a, b) => get.attitude(player, b) - get.attitude(player, a)))())
 						.forResult();
 				},
 				async content(event, trigger, player) {
