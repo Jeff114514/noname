@@ -4,526 +4,64 @@ import path from "path";
 import { WebSocket, WebSocketServer } from "ws";
 
 import type { ServerInstance, ServerOptions } from "../types";
+import { createServerCore, type ServerConn } from "./core";
 
-interface Client extends WebSocket {
-	wsid: string;
-	nickname: string;
-	avatar: string;
-	clientIp: string;
-	onlineKey?: string;
-	status?: string;
-	owner?: Client;
-	room?: Room;
-	servermode?: boolean;
-	beat?: boolean;
-	keyCheck?: NodeJS.Timeout;
-	heartbeat?: NodeJS.Timeout;
-	connectedAt?: number;
-	closeReason?: string;
-	heartbeatMisses?: number;
-}
-
-interface Room {
-	key: string;
-	owner?: Client;
-	config?: any;
-	servermode?: boolean;
-}
-
-interface EventItem {
-	id: string;
-	creator: string;
-	nickname: string;
-	avatar: string;
-	utc: number;
-	day: number;
-	hour: number;
-	content: string;
-	members: string[];
-}
-
-interface RoomConfig {
-	id: string;
-	name: string;
-	mode: string;
-	createdBy: string;
-	createdAt: number;
-	updatedAt: number;
-	config: {
-		characterPack: string[];
-		bannedCharacters: string[];
-		cardPack: string[];
-		bannedCards: string[];
-		chooseTimeout: number;
-		observe: boolean;
-		observeHandcard: boolean;
-		mountCombine: boolean;
-		modeSpecific: Record<string, any>;
-	};
-}
-
+/**
+ * Node.js（ws）适配层：线上部署/桌面自建服务器入口。
+ * 全部房间/转发/鉴权/心跳逻辑在 core.ts（传输无关），本文件只负责
+ * 把 ws 连接包装成 ServerConn 并管线化 start/stop。
+ */
 export function createServer(options: ServerOptions = {}): ServerInstance {
 	const port = options.port ?? 8082;
-
-	const clients = new Map<string, Client>();
-	const rooms = new Map<string, Room>();
-	const events: EventItem[] = [];
-
-	const bannedKeys = new Set<string>();
-	const bannedIps = new Set<string>();
-	const bannedKeyWords: string[] = [];
 
 	// ========= 配置存储（Fork: 房间配置云端同步） =========
 	const configDir = options.configDir ?? path.join(process.cwd(), "dist", "configs");
 	const configPath = path.join(configDir, "shared.json");
-	const MAX_CONFIGS = 50;
-
 	if (!fs.existsSync(configDir)) {
 		fs.mkdirSync(configDir, { recursive: true });
 	}
 
-	function loadConfigs(): RoomConfig[] {
-		try {
-			if (fs.existsSync(configPath)) {
-				const data = fs.readFileSync(configPath, "utf-8");
-				return JSON.parse(data);
-			}
-		} catch (e) {
-			console.error("Load configs error:", e);
-		}
-		return [];
-	}
-
-	function saveConfigs(configs: RoomConfig[]) {
-		fs.writeFileSync(configPath, JSON.stringify(configs, null, 2));
-	}
+	const core = createServerCore({
+		storage: {
+			read(): string | null {
+				try {
+					if (fs.existsSync(configPath)) {
+						return fs.readFileSync(configPath, "utf-8");
+					}
+				} catch (e) {
+					console.error("Load configs error:", e);
+				}
+				return null;
+			},
+			write(data: string) {
+				fs.writeFileSync(configPath, data);
+			},
+		},
+	});
 
 	let wss: WebSocketServer | undefined;
 
-	const clearClientTimers = (client: Client) => {
-		clearTimeout(client.keyCheck);
-		clearInterval(client.heartbeat);
-	};
-
-	const util = {
-		nickname(str: any): string {
-			return typeof str === "string" ? str.slice(0, 12) : "无名玩家";
-		},
-
-		isBanned(str: string): boolean {
-			return bannedKeyWords.some(k => str.includes(k));
-		},
-
-		sendl(client: Client, ...args: any[]) {
-			try {
-				client.send(JSON.stringify(args));
-			} catch {
-				client.close();
-			}
-		},
-
-		newId(): string {
-			return Math.floor(1e9 + Math.random() * 9e9).toString();
-		},
-
-		buildRoomList(): any[] {
-			const roomList: any[] = [];
-			const clientCount = new Map<string, number>();
-
-			// init counter
-			rooms.forEach((room, key) => clientCount.set(key, 0));
-
-			// count clients per room
-			clients.forEach(c => {
-				if (c.room && !c.servermode) {
-					const key = c.room.key;
-					clientCount.set(key, (clientCount.get(key) || 0) + 1);
-				}
-			});
-
-			// build output list
-			rooms.forEach((room, key) => {
-				const count = clientCount.get(key) || 0;
-				if (room.servermode) {
-					roomList.push("server");
-				} else if (room.owner && room.config) {
-					if (count === 0) {
-						util.sendl(room.owner, "reloadroom");
-					}
-					roomList.push([room.owner.nickname, room.owner.avatar, room.config, count, room.key]);
-				}
-			});
-
-			return roomList;
-		},
-
-		buildClientList(): any[] {
-			const out: any[] = [];
-			clients.forEach(c => {
-				out.push([c.nickname, c.avatar, !c.room, c.status, c.wsid, c.onlineKey]);
-			});
-			return out;
-		},
-
-		updateRooms() {
-			const roomList = util.buildRoomList();
-			const clientList = util.buildClientList();
-			clients.forEach(c => {
-				if (!c.room) util.sendl(c, "updaterooms", roomList, clientList);
-			});
-		},
-
-		updateClients() {
-			const list = util.buildClientList();
-			clients.forEach(c => {
-				if (!c.room) util.sendl(c, "updateclients", list);
-			});
-		},
-
-		checkEvents() {
-			const now = Date.now();
-			for (let i = 0; i < events.length; i++) {
-				if (events[i].utc <= now) {
-					events.splice(i--, 1);
-				}
-			}
-			return events;
-		},
-
-		updateEvents() {
-			util.checkEvents();
-			clients.forEach(c => {
-				if (!c.room) util.sendl(c, "updateevents", events);
-			});
-		},
-
-		broadcastRoomConfigsUpdate(excludeClient?: Client) {
-			clients.forEach(c => {
-				if (c !== excludeClient) {
-					util.sendl(c, "roomConfigsUpdated");
-				}
-			});
-		},
-	};
-
-	const handlers: Record<string, (client: Client, ...args: any[]) => void> = {
-		create(client: Client, key: string, nickname: string, avatar: string, config: any, mode: string) {
-			if (client.onlineKey !== key) return;
-
-			client.nickname = util.nickname(nickname);
-			client.avatar = avatar;
-
-			const room: Room = { key, owner: client };
-			rooms.set(key, room);
-
-			client.room = room;
-			delete client.status;
-
-			util.sendl(client, "createroom", key);
-			util.updateRooms();
-		},
-
-		enter(client: Client, key: string, nickname: string, avatar: string) {
-			const room = rooms.get(key);
-			if (!room) return util.sendl(client, "enterroomfailed");
-
-			client.nickname = util.nickname(nickname);
-			client.avatar = avatar;
-			client.room = room;
-			delete client.status;
-
-			if (!room.owner) return util.sendl(client, "enterroomfailed");
-
-			if (!room.config || (room.config.gameStarted && (!room.config.observe || !room.config.observeReady))) {
-				return util.sendl(client, "enterroomfailed");
-			}
-
-			client.owner = room.owner;
-			util.sendl(room.owner, "onconnection", client.wsid);
-			util.updateRooms();
-		},
-
-		changeAvatar(client: Client, nickname: string, avatar: string) {
-			client.nickname = util.nickname(nickname);
-			client.avatar = avatar;
-			util.updateClients();
-		},
-
-		key(client: Client, id: any) {
-			if (!id || typeof id !== "object") {
-				util.sendl(client, "denied", "key");
-				return client.close();
-			}
-			if (bannedKeys.has(id[0])) {
-				bannedIps.add(client.clientIp);
-				return client.close();
-			}
-			client.onlineKey = id[0];
-			clearTimeout(client.keyCheck);
-		},
-
-		events(client: Client, cfg: any, id: string, type: string) {
-			if (bannedKeys.has(id) || typeof id !== "string" || client.onlineKey !== id) {
-				bannedIps.add(client.clientIp);
-				client.close();
-				return;
-			}
-
-			let changed = false;
-			const now = Date.now();
-
-			if (typeof cfg === "string") {
-				// join / leave existing event
-				for (let ev of events) {
-					if (ev.id === cfg) {
-						if (type === "join" && !ev.members.includes(id)) {
-							ev.members.push(id);
-							changed = true;
-						}
-						if (type === "leave") {
-							const idx = ev.members.indexOf(id);
-							if (idx !== -1) {
-								ev.members.splice(idx, 1);
-								if (ev.members.length === 0) {
-									const index = events.indexOf(ev);
-									events.splice(index, 1);
-								}
-								changed = true;
-							}
-						}
-					}
-				}
-			} else if (cfg && typeof cfg === "object" && "utc" in cfg && "day" in cfg && "hour" in cfg && "content" in cfg) {
-				if (events.length >= 20) util.sendl(client, "eventsdenied", "total");
-				else if (cfg.utc <= now) util.sendl(client, "eventsdenied", "time");
-				else if (util.isBanned(cfg.content)) util.sendl(client, "eventsdenied", "ban");
-				else {
-					const item: EventItem = {
-						...cfg,
-						nickname: util.nickname(cfg.nickname),
-						avatar: cfg.avatar || "caocao",
-						creator: id,
-						id: util.newId(),
-						members: [id],
-					};
-					events.unshift(item);
-					changed = true;
-				}
-			}
-
-			if (changed) util.updateEvents();
-		},
-
-		config(client: Client, config: any) {
-			const room = client.room;
-			if (!room || room.owner !== client) return;
-
-			if (room.servermode) {
-				room.servermode = false;
-			}
-			room.config = config;
-			util.updateRooms();
-		},
-
-		status(client: Client, str: any) {
-			if (typeof str === "string") client.status = str;
-			else delete client.status;
-			util.updateClients();
-		},
-
-		send(client: Client, id: string, message: string) {
-			const target = clients.get(id);
-			if (target && target.owner === client) {
-				try {
-					target.send(message);
-				} catch {
-					target.close();
-				}
-			}
-		},
-
-		close(client: Client, id: string) {
-			const target = clients.get(id);
-			if (target && target.owner === client) target.close();
-		},
-
-		// ========= 房间配置共享API（Fork: 云端同步） =========
-
-		getRoomConfigs(client: Client) {
-			const configs = loadConfigs();
-			util.sendl(client, "roomConfigs", configs);
-		},
-
-		saveRoomConfig(client: Client, config: RoomConfig, asNew: boolean = false) {
-			const configs = loadConfigs();
-
-			if (!config || typeof config !== "object") {
-				return util.sendl(client, "roomConfigError", "无效的配置数据");
-			}
-			if (!config.name || typeof config.name !== "string") {
-				return util.sendl(client, "roomConfigError", "配置名称不能为空");
-			}
-			if (!config.mode || typeof config.mode !== "string") {
-				return util.sendl(client, "roomConfigError", "游戏模式不能为空");
-			}
-
-			config.name = config.name.slice(0, 50);
-
-			if (asNew || !config.id) {
-				if (configs.length >= MAX_CONFIGS) {
-					return util.sendl(client, "roomConfigError", `配置数量已达上限(${MAX_CONFIGS}个)`);
-				}
-
-				config.id = util.newId();
-				config.createdAt = Date.now();
-				config.createdBy = client.nickname;
-				config.updatedAt = Date.now();
-				configs.push(config);
-			} else {
-				const index = configs.findIndex(c => c.id === config.id);
-				if (index !== -1) {
-					config.createdAt = configs[index].createdAt;
-					config.createdBy = configs[index].createdBy;
-					config.updatedAt = Date.now();
-					configs[index] = config;
-				} else {
-					return util.sendl(client, "roomConfigError", "配置不存在");
-				}
-			}
-
-			saveConfigs(configs);
-			util.sendl(client, "roomConfigSaved", config);
-			util.broadcastRoomConfigsUpdate(client);
-		},
-
-		deleteRoomConfig(client: Client, id: string) {
-			if (!id || typeof id !== "string") {
-				return util.sendl(client, "roomConfigError", "无效的配置ID");
-			}
-
-			const configs = loadConfigs();
-			const index = configs.findIndex(c => c.id === id);
-			if (index !== -1) {
-				configs.splice(index, 1);
-				saveConfigs(configs);
-				util.sendl(client, "roomConfigDeleted", id);
-				util.broadcastRoomConfigsUpdate(client);
-			} else {
-				util.sendl(client, "roomConfigError", "配置不存在");
-			}
-		},
-	};
-
-	const handleConnection = (ws: WebSocket, req: IncomingMessage) => {
-		const client = ws as Client;
+	// conn 是独立包装对象：避免把 ws 实例直接当 ServerConn 用而遮蔽原型方法，
+	// 也避免 ws.send/ws.close 的类型重载歧义。
+	const handleWsConnection = (ws: WebSocket, req: IncomingMessage) => {
 		const ip = req.socket.remoteAddress ?? "";
-
-		// ban check
-		if (bannedIps.has(ip)) {
-			util.sendl(client, "denied", "banned");
-			return setTimeout(() => ws.close(), 500);
-		}
-
-		client.wsid = util.newId();
-		client.clientIp = ip;
-		client.connectedAt = Date.now();
-		clients.set(client.wsid, client);
-		console.log(`[ol] open wsid=${client.wsid} ip=${ip}`);
-
-		client.keyCheck = setTimeout(() => {
-			util.sendl(client, "denied", "key");
-			setTimeout(() => {
-				client.closeReason = "key-timeout";
-				client.close(4002, "key timeout");
-			}, 500);
-		}, 2000);
-
-		util.sendl(client, "roomlist", util.buildRoomList(), util.checkEvents(), util.buildClientList(), client.wsid);
-
-		// heartbeat：连续 2 拍无应答才断开，避免主线程瞬时卡顿（录像结构化克隆等）被判死
-		client.heartbeat = setInterval(() => {
-			if (client.beat) {
-				client.heartbeatMisses = (client.heartbeatMisses ?? 0) + 1;
-				const uptime = Math.round((Date.now() - (client.connectedAt ?? Date.now())) / 1000);
-				console.log(`[ol] heartbeat miss #${client.heartbeatMisses} wsid=${client.wsid} uptime=${uptime}s`);
-				if (client.heartbeatMisses >= 2) {
-					client.closeReason = "heartbeat-timeout";
-					console.log(`[ol] heartbeat timeout wsid=${client.wsid} -> close(4001)`);
-					client.close(4001, "heartbeat timeout");
-					clearInterval(client.heartbeat);
-				}
-				return;
-			}
-			client.beat = true;
-			client.heartbeatMisses = 0;
-			try {
-				client.send("heartbeat");
-			} catch {
-				client.closeReason = "heartbeat-send-failed";
-				client.close();
-			}
-		}, 60000);
-
-		// message handler
-		client.on("message", msg => {
-			const raw = msg.toString();
-			if (raw === "heartbeat") {
-				client.beat = false;
-				return;
-			}
-
-			// forward from slave to owner
-			if (client.owner) {
-				util.sendl(client.owner, "onmessage", client.wsid, raw);
-				return;
-			}
-
-			let arr: any[];
-			try {
-				arr = JSON.parse(raw);
-				if (!Array.isArray(arr)) throw new Error();
-			} catch {
-				util.sendl(client, "denied", "banned");
-				return;
-			}
-
-			if (arr.shift() !== "server") return;
-
-			const type = arr.shift();
-			const handler = handlers[type];
-			if (!handler) return;
-
-			handler(client, ...arr);
+		const conn = {
+			wsid: "",
+			nickname: "",
+			avatar: "",
+			clientIp: "",
+			send: (raw: string) => ws.send(raw),
+			close: (code?: number, reason?: string) => {
+				if (code !== undefined) ws.close(code, reason ?? "");
+				else ws.close();
+			},
+		} as ServerConn;
+		core.handleConnection(conn, ip);
+		ws.on("message", (msg: Buffer) => {
+			conn.onMessage?.(msg.toString());
 		});
-
-		// disconnect handler
-		client.on("close", (code: number, reason: Buffer) => {
-			clearClientTimers(client);
-			const ownedRoom = [...rooms.entries()].find(([, room]) => room.owner === client);
-			const role = ownedRoom ? `owner:${ownedRoom[0]}` : client.owner ? `slave:${client.room?.key ?? "-"}` : "lobby";
-			const uptime = Math.round((Date.now() - (client.connectedAt ?? Date.now())) / 1000);
-			console.log(`[ol] close wsid=${client.wsid} code=${code} reason=${reason?.toString() ?? ""} serverInitiated=${client.closeReason ?? "no"} role=${role} uptime=${uptime}s`);
-
-			// remove rooms owned by this client
-			rooms.forEach((room, key) => {
-				if (room.owner === client) {
-					// notify all clients in this room
-					clients.forEach(c => {
-						if (c.room === room && c !== client) {
-							util.sendl(c, "selfclose");
-						}
-					});
-					rooms.delete(key);
-				}
-			});
-
-			// notify owner if client was slave
-			if (client.owner) util.sendl(client.owner, "onclose", client.wsid);
-
-			clients.delete(client.wsid);
-
-			if (client.room) util.updateRooms();
-			else util.updateClients();
+		ws.on("close", (code: number, reason: Buffer) => {
+			conn.onClose?.(code, reason.toString());
 		});
 	};
 
@@ -536,7 +74,7 @@ export function createServer(options: ServerOptions = {}): ServerInstance {
 
 				const handleError = (error: Error) => {
 					server.off("listening", handleListening);
-					server.off("connection", handleConnection);
+					server.off("connection", handleWsConnection);
 					wss = undefined;
 					reject(error);
 				};
@@ -547,7 +85,7 @@ export function createServer(options: ServerOptions = {}): ServerInstance {
 
 				server.once("error", handleError);
 				server.once("listening", handleListening);
-				server.on("connection", handleConnection);
+				server.on("connection", handleWsConnection);
 				wss = server;
 			});
 		},
@@ -558,11 +96,7 @@ export function createServer(options: ServerOptions = {}): ServerInstance {
 			const server = wss;
 			wss = undefined;
 
-			const curClients = [...clients];
-			for (const [_, client] of curClients) {
-				clearClientTimers(client);
-				client.close();
-			}
+			core.stop();
 
 			return new Promise<void>((resolve, reject) => {
 				server.close(error => {

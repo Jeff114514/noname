@@ -35,6 +35,17 @@ interface SafFsPlugin {
 
 const SafFs = registerPlugin<SafFsPlugin>("SafFs");
 
+// 本机开服插件（Fork）：在 JS 侧注册代理，否则 Capacitor.Plugins.LocalServer
+// 不存在，游戏内 localServer.isAvailable() 恒为 false、大厅「本机开服」按钮不显示。
+interface LocalServerApi {
+	start(options: { port?: number }): Promise<{ ok: boolean; port: number; ip: string }>;
+	stop(): Promise<{ ok: boolean }>;
+	send(options: { wsid: string; raw: string }): Promise<void>;
+	closeConn(options: { wsid: string; code?: number; reason?: string }): Promise<void>;
+	getLocalIp(): Promise<{ ip: string }>;
+}
+registerPlugin<LocalServerApi>("LocalServer");
+
 function sanitizeExportName(name?: string) {
 	return (name || "noname").replace(/\\|\/|:|\?|"|\*|<|>|\|/g, "-");
 }
@@ -105,11 +116,15 @@ async function hideSystemBars() {
 }
 
 export default async function preload({ lib, game }) {
-	lib.path = (await import("path-browserify-esm")).default;
-
+	// 本模块仅服务于 Android 端（SAF 文件系统 / 隐藏系统栏）。
+	// entry.ts 会动态 import /preload.js，而 cap sync 会把本产物拷入共享 dist，
+	// 桌面/网页加载同一 dist 时也会执行到这里——此时必须保持无副作用，
+	// 否则会抛「仅支持 Android」阻断 entry.ts 的启动流程。
 	if (Capacitor.getPlatform() !== "android") {
-		throw new Error("移动端 SAF 文件系统仅支持 Android");
+		return;
 	}
+
+	lib.path = (await import("path-browserify-esm")).default;
 
 	// 尽早隐藏系统栏，避免启动时状态栏先闪一下；
 	// 同时在 Activity 恢复时再隐藏一次（例如刚关闭 SAF 目录授权对话框时）。

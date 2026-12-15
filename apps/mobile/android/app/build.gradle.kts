@@ -102,6 +102,7 @@ dependencies {
     implementation("androidx.core:core-splashscreen:${rootProject.extra["coreSplashScreenVersion"]}")
     implementation("androidx.webkit:webkit:${rootProject.extra["androidxWebkitVersion"]}")
     implementation("androidx.documentfile:documentfile:${rootProject.extra["androidxDocumentfileVersion"]}")
+    implementation("org.java-websocket:Java-WebSocket:1.5.7")
 
     implementation(project(":capacitor-android"))
     implementation(project(":capacitor-cordova-android-plugins"))

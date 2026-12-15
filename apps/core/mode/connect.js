@@ -37,6 +37,41 @@ export default () => {
 						true
 					);
 				}
+				// Fork：安卓端手机开服入口（手机没有现成服务器可连时，先在这开一个）
+				if (game.localServer && game.localServer.isAvailable()) {
+					ui.localServerButton = ui.create.system(
+						"本机开服",
+						function (e) {
+							if (e) e.stopPropagation();
+							if (game.localServer.state === "on") {
+								game.localServer.stop().then(function () {
+									alert("已停止开服");
+								});
+								return;
+							}
+							game.localServer
+								.start(8082)
+								.then(function (result) {
+									node.textContent = "ws://127.0.0.1:" + result.port;
+									alert("开服成功！\n本机：ws://127.0.0.1:" + result.port + "\n朋友：ws://" + (result.ip || "本机IP") + ":" + result.port + "\n\n正在连接本机服务器……");
+									connect();
+								})
+								.catch(function (err) {
+									alert("开服失败：" + (err && err.message ? err.message : err));
+								});
+						},
+						true
+					);
+					// Fork：检测 WebView reload（退出房间/游戏重载）后残留的原生服务器，
+					// 恢复 core 挂载；恢复成功后直接填入本机地址并连接，避免"握手成功但无应答"
+					game.localServer.sync().then(function (status) {
+						if (status && status.running) {
+							node.textContent = "ws://127.0.0.1:" + status.port;
+							alert("检测到服务器仍在运行，已自动恢复！\n本机：ws://127.0.0.1:" + status.port + "\n朋友：ws://" + (status.ip || "本机IP") + ":" + status.port + "\n\n正在连接本机服务器……");
+							connect();
+						}
+					});
+				}
 
 				event.created = true;
 				var node = ui.create.div(".shadowed");

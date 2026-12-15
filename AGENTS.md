@@ -223,8 +223,10 @@ mode/guozhan/
 - **包名：** `@noname/mobile`
 - 基于 Capacitor 8，`capacitor.config.ts` 中 `webDir: "../../dist"`
 - 自定义 `SafFs` 插件桥接 Android Storage Access Framework（SAF）文件操作（原生实现为 Kotlin `SafFsPlugin.kt`）
-- `afterSync.ts` 解决 Capacitor sync 后 Android `aapt` 忽略隐藏目录的问题（将 `.pnpm` 重命名为 `_pnpm`）
+- **Fork：手机开服**（`LocalServerPlugin.kt` + `noname/game/localServer.js`）：开服即在本机跑一个 WebSocket 服务器（Java-WebSocket，默认 8082），复用 `packages/server/src/server/core.ts` 的传输无关核心逻辑；大厅「本机开服」按钮入口与 `pendingReconnect` 自动重连在 `library/index.js`。详见 `docs/fork-features.md` 的「安卓端开服联机」。
+- `afterSync.ts` 解决 Capacitor sync 后 Android `aapt` 忽略隐藏目录的问题（将 `.pnpm` 重命名为 `_pnpm`）；同时会生成移动端 `preload.js` 并拷入**共享 dist**——`entry.ts` 只在 Capacitor 原生环境加载它（桌面误加载会缺 `game.checkFile`），改动 preload/entry 时勿破坏该约定
 - 无独立前端构建流程，直接复用根目录 `dist/` 输出
+- **构建 APK**：`pnpm -F @noname/mobile build:android --variant=release`（要求 JDK 21 + Android SDK；国内网络需 gradle 镜像见 `docs/fork-features.md`）
 
 ### `packages/fs` —— Fastify 文件服务
 

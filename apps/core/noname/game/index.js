@@ -38,6 +38,7 @@ import {
 	initPlayerFromOLResult,
 } from "./connectFreeChoose.js";
 import { normalizeChangeCardRemaining } from "./changeCardConfig.js";
+import { localServer } from "./localServer.js";
 
 import { security } from "@/util/sandbox.js";
 import { save } from "@/util/config.js";
@@ -9147,6 +9148,10 @@ ${e instanceof Error ? e.stack : String(e)}`);
 			ui.startServer.remove();
 			delete ui.startServer;
 		}
+		if (ui.localServerButton) {
+			ui.localServerButton.remove();
+			delete ui.localServerButton;
+		}
 		if (ui.rooms) {
 			ui.rooms.forEach(value => value.remove());
 			delete ui.rooms;
@@ -11011,6 +11016,7 @@ function attachRoomConfigBridge() {
 
 export let game = new Game();
 game.roomConfig = roomConfig;
+game.localServer = localServer;
 attachRoomConfigBridge();
 
 /**
@@ -11019,6 +11025,7 @@ attachRoomConfigBridge();
 export let setGame = instance => {
 	game = instance || new Game();
 	game.roomConfig = roomConfig;
+	game.localServer = localServer;
 	attachRoomConfigBridge();
 	if (lib.config.dev) {
 		window.game = game;

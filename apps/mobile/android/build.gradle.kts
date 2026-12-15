@@ -2,8 +2,11 @@
 
 buildscript {
     repositories {
-        google()
-        mavenCentral()
+        // 国内镜像优先（官方源保留作回退）
+        maven("https://maven.aliyun.com/repository/google")
+        maven("https://maven.aliyun.com/repository/central")
+        // google()  # 镜像回退（国内网络下官方源超时，先纯镜像构建）
+        // mavenCentral()  # 镜像回退
     }
     dependencies {
         classpath("com.android.tools.build:gradle:8.13.0")
@@ -19,8 +22,11 @@ apply(from = "variables.gradle")
 
 allprojects {
     repositories {
-        google()
-        mavenCentral()
+        // 国内镜像优先（官方源保留作回退）
+        maven("https://maven.aliyun.com/repository/google")
+        maven("https://maven.aliyun.com/repository/central")
+        // google()  # 镜像回退（国内网络下官方源超时，先纯镜像构建）
+        // mavenCentral()  # 镜像回退
     }
 }
 

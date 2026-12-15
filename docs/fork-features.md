@@ -173,6 +173,59 @@ pm2 start ecosystem.config.cjs
 
 ---
 
+## 安卓端：手机开服 + 局域网联机
+
+> 适用场景：与朋友断网游玩——手机 A 开 WiFi 热点并在 App 内「开服」，朋友设备（同一 APK 或
+> 浏览器）连 `ws://<A的IP>:8082` 进入联机大厅；全部流量走局域网，无需公网服务器。
+
+### 架构
+
+```
+开服手机（房主）:
+  WebView 游戏实例（大厅含「本机开服」按钮）
+    └─ noname/game/localServer.js  ── Capacitor 事件/调用桥 ──▶ LocalServerPlugin.kt
+         └─ packages/server/src/server/core.ts（传输无关核心逻辑）
+                                      （Java-WebSocket 监听 0.0.0.0:8082）
+朋友设备(同一 APK/浏览器) ── ws://手机IP:8082 ──┘
+```
+
+- **核心逻辑单份维护**：`packages/server/src/server/core.ts` 是房间/转发/鉴权/心跳/房间配置
+  云同步的全部逻辑（零 Node 依赖），Node 版（`createServer.ts`，线上部署）与安卓版
+  （`localServer.js`）各套一层薄传输适配。**改联机协议只改 core.ts，两个平台同时生效。**
+- **原生插件**：`apps/mobile/android/.../LocalServerPlugin.kt`（Java-WebSocket 1.5.7），
+  事件 `connOpen/connMessage/connClose` → JS；方法 `start/stop/send/closeConn/getLocalIp`。
+- **开服 UI**：联机大厅 →「本机开服」按钮（约战/在线/共享配置/创建房间 左侧）。开服成功后
+  弹提示（本机 `ws://127.0.0.1:8082`、朋友 `ws://<IP>:8082`），并自动断开旧服务器、
+  重连到本地服务器（`onclose` 的 `pendingReconnect` 分支，`library/index.js`）。
+- **房间配置云同步**在手机端落 **localStorage**（key `noname.roomConfigs.shared`），
+  不依赖文件服务。
+- **保活**：开服期间 `WAKE_LOCK` + `FLAG_KEEP_SCREEN_ON`；仍建议保持 App 前台。
+  停服会断开所有连接（含本机），本机回到单机主菜单。
+
+### 构建 APK
+
+```bash
+# 环境：JDK 21（buildAndroid.ts 硬性检查）+ Android SDK（platform 36 / build-tools 36）
+# 国内网络需为 Gradle 配镜像：apps/mobile/android/settings.gradle 已内置 aliyun 前置 +
+# 官方回退；若构建仍连官方源超时，在 ~/.gradle/init.d/ 放 aliyun 镜像 init script
+# （node_modules 内外部子项目 capacitor-android 的 buildscript 仓库需 init script 才能覆盖）。
+pnpm -F @noname/mobile build:android --variant=release   # 产物 app-release.apk（无 keystore 时 debug 签名，可安装）
+```
+
+### 已知注意事项
+
+- `AndroidManifest.xml` 必须 `android:usesCleartextTraffic="true"`（release 下 ws:// 明文联机
+  依赖它；模板原本把它绑到 `enableAnalytics` 导致 release 禁明文）。
+- **共享 dist 陷阱**：`cap sync`（afterSync.ts）会把移动端 `preload.js` 拷入共享 `dist/` 根；
+  桌面加载同一 dist 时若 entry.ts 直接 import 它会绕过 browser.js（`game.checkFile` 缺失）
+  → **entry.ts 已改为仅在 Capacitor 原生环境加载 /preload.js**，preload.ts 也加了非 Android
+  no-op 守卫。改 preload/entry 时不要破坏这个约定。
+- 浏览器端启动依赖同源文件服务 API（上游文件系统抽象）：桌面回归/静态部署请用
+  `@noname/fs`（`--server=true --port=8090 --dirname=<dist>`），纯静态服务器会缺
+  `/checkFile` 导致 `game.checkFile` 缺失无法启动。
+
+---
+
 ## 故障速查（Fork 相关）
 
 | 现象 | 优先检查 |

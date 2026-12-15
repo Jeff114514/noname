@@ -4,6 +4,15 @@ const config: CapacitorConfig = {
 	appId: "com.libnoname.noname",
 	appName: "noname",
 	webDir: "../../dist",
+	android: {
+		// Capacitor 默认 androidScheme 为 https，页面运行于 https://localhost。
+		// 从 https 安全上下文发起 ws:// 连接（联机服务器走明文 WebSocket）会被
+		// Chromium 混合内容策略拦截（loopback 的 127.0.0.1 豁免，局域网 IP 不豁免），
+		// 表现为本机可连、朋友连不上。开启 allowMixedContent 放行 ws:// 明文。
+		// 注意：不可改用 androidScheme="http"，否则 origin 变化会导致 localStorage
+		// 等本地存档整体丢失。
+		allowMixedContent: true,
+	},
 	plugins: {
 		App: {},
 		// 安卓 15/16 对 targetSdk 35+ 强制 edge-to-edge，系统栏会浮在 WebView 上层并吃掉

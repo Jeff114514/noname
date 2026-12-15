@@ -11318,6 +11318,26 @@ export class Library {
 				if (this._nocallback) {
 					return;
 				}
+				// Fork：手机开服成功后，本机从旧服务器平滑切到本地服务器
+				const ls = game.localServer;
+				if (ls && ls.pendingReconnect) {
+					const url = ls.pendingReconnect;
+					ls.pendingReconnect = null;
+					if (_status.connectCallback) {
+						_status.connectCallback(false);
+						delete _status.connectCallback;
+					}
+					game.online = false;
+					game.ws = null;
+					game.sandbox = null;
+					game.connect(url, function (ok) {
+						if (!ok) {
+							localStorage.setItem(lib.configprefix + "directstart", true);
+							game.reload();
+						}
+					});
+					return;
+				}
 				if (_status.connectCallback) {
 					_status.connectCallback(false);
 					delete _status.connectCallback;
